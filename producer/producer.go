@@ -1,24 +1,56 @@
-package producer
+package main
 
 import (
+	"encoding/json"
 	"log"
 	"net"
+	"os"
+
+	"github.com/AnkitDTUSE/GoPCUtil/channel"
 )
 
 func main() {
-	listener, err := net.Listen("tcp",":8080")
+	log.Println("Producer started...")
+	// Run the job creator reading from terminal Stdin
+	go createJob(os.Stdin)
 
-	if err!=nil{
+	listener, err := net.Listen("tcp", ":3000")
+	if err != nil {
 		log.Fatal(err)
 	}
+	defer listener.Close()
 
-	for{
-		conn,err:= listener.Accept()
+	log.Println("server started:8085")
 
-		if err!=nil{
-			log.Fatal(err)
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			log.Printf("Error while accepting: %v", err)
+			continue
 		}
 
-		go createJob(conn)
+		go handleConsumer(conn)
+	}
+}
+
+func handleConsumer(conn net.Conn) {
+	defer conn.Close()
+	log.Printf("Consumer connected: %s", conn.RemoteAddr())
+
+	encoder := json.NewEncoder(conn)
+	for {
+		job := <-channel.Buffer
+
+		err := encoder.Encode(job)
+		if err != nil {
+			log.Printf("Error sending job to consumer %s: %v. Re-queueing job.", conn.RemoteAddr(), err)
+			// Return job back to the buffer
+			select {
+			case channel.Buffer <- job:
+			default:
+				go func() { channel.Buffer <- job }()
+			}
+			return
+		}
 	}
 }
