@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net"
+	"reflect"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/AnkitDTUSE/GoPCUtil/model"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -21,19 +23,24 @@ func initDb() {
 }
 
 func main() {
-
 	initDb()
 
-	conn, err := net.Dial("tcp", ":3000")
+	conn, err := net.Dial("tcp", "localhost:4000")
 	if err != nil {
-		log.Fatal("Could not connect to producer:", err)
+		log.Fatal("Could not connect to Buffer Server:", err)
 	}
 	defer conn.Close()
 
-	log.Println("Connected to producer:3000")
+	log.Println("Connected to Buffer Server at localhost:4000")
+
+	// Send handshake
+	_, err = fmt.Fprint(conn, "CONSUMER\n")
+	if err != nil {
+		log.Fatal("Could not send handshake to Buffer Server:", err)
+	}
 
 	workers := 15
-	jobsChan := make(chan model.Job, 100)
+	jobsChan := make(chan map[string]interface{}, 100)
 	var wg sync.WaitGroup
 
 	for i := 1; i <= workers; i++ {
@@ -43,7 +50,7 @@ func main() {
 
 	decoder := json.NewDecoder(conn)
 	for {
-		var job model.Job
+		var job map[string]interface{}
 		err := decoder.Decode(&job)
 		if err != nil {
 			log.Printf("Error receiving job: %v", err)
@@ -58,24 +65,64 @@ func main() {
 	log.Println("Consumer exiting.")
 }
 
-func worker(id int, jobs <-chan model.Job, wg *sync.WaitGroup) {
+func worker(id int, jobs <-chan map[string]interface{}, wg *sync.WaitGroup) {
 	defer wg.Done()
 	for job := range jobs {
-		log.Printf("Worker %d job: Table=%q Name=%q Roll=%d Mark=%.2f",
-			id, job.Table, job.Row.Name, job.Row.Roll, job.Row.Mark)
-
-		
 		time.Sleep(1 * time.Second)
-
-		if db != nil {
-			err := db.Table(job.Table).Create(&job.Row).Error
-			if err != nil {
-				log.Printf("[Worker %d] Failed to insert job into database table %q: %v", id, job.Table, err)
-			} else {
-				log.Printf("[Worker %d] Successfully saved job to database table %q", id, job.Table)
-			}
-		}
-
+		parseAndInsert(id, job)
 		log.Printf("[Worker %d] Finished job", id)
 	}
 }
+
+func parseAndInsert(workerId int, jobMap map[string]interface{}) {
+	// Use reflection to verify and inspect the jobMap
+	v := reflect.ValueOf(jobMap)
+	if v.Kind() != reflect.Map {
+		log.Printf("[Worker %d] Invalid job type: expected map, got %s", workerId, v.Kind())
+		return
+	}
+
+	tableVal := v.MapIndex(reflect.ValueOf("Table"))
+	rowVal := v.MapIndex(reflect.ValueOf("Row"))
+
+	if !tableVal.IsValid() || !rowVal.IsValid() {
+		log.Printf("[Worker %d] Invalid job format: missing Table or Row", workerId)
+		return
+	}
+
+	tableName, ok := tableVal.Interface().(string)
+	if !ok {
+		log.Printf("[Worker %d] Invalid Table type: expected string, got %T", workerId, tableVal.Interface())
+		return
+	}
+
+	rowInterface := rowVal.Interface()
+	rowMap, ok := rowInterface.(map[string]interface{})
+	if !ok {
+		log.Printf("[Worker %d] Invalid Row type: expected map, got %T", workerId, rowInterface)
+		return
+	}
+
+	// Dynamic logging using reflection
+	log.Printf("[Worker %d] Dynamic Job: Table=%q Row=%v", workerId, tableName, rowMap)
+
+	// Translate keys to match database column names (lowercase, map 'mark' to 'marks')
+	dbData := make(map[string]interface{})
+	for k, val := range rowMap {
+		dbCol := strings.ToLower(k)
+		if dbCol == "mark" {
+			dbCol = "marks" // map 'Mark' field to GORM column 'marks'
+		}
+		dbData[dbCol] = val
+	}
+
+	if db != nil {
+		err := db.Table(tableName).Create(dbData).Error
+		if err != nil {
+			log.Printf("[Worker %d] Failed to insert job into database table %q: %v", workerId, tableName, err)
+		} else {
+			log.Printf("[Worker %d] Successfully saved job to database table %q: %v", workerId, tableName, dbData)
+		}
+	}
+}
+
