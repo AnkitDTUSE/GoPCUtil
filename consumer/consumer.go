@@ -40,7 +40,7 @@ func main() {
 	}
 
 	workers := 15
-	jobsChan := make(chan map[string]interface{}, 100)
+	jobsChan := make(chan map[string]any, 100)
 	var wg sync.WaitGroup
 
 	for i := 1; i <= workers; i++ {
@@ -50,7 +50,7 @@ func main() {
 
 	decoder := json.NewDecoder(conn)
 	for {
-		var job map[string]interface{}
+		var job map[string]any
 		err := decoder.Decode(&job)
 		if err != nil {
 			log.Printf("Error receiving job: %v", err)
@@ -65,7 +65,7 @@ func main() {
 	log.Println("Consumer exiting.")
 }
 
-func worker(id int, jobs <-chan map[string]interface{}, wg *sync.WaitGroup) {
+func worker(id int, jobs <-chan map[string]any, wg *sync.WaitGroup) {
 	defer wg.Done()
 	for job := range jobs {
 		time.Sleep(1 * time.Second)
@@ -74,7 +74,7 @@ func worker(id int, jobs <-chan map[string]interface{}, wg *sync.WaitGroup) {
 	}
 }
 
-func parseAndInsert(workerId int, jobMap map[string]interface{}) {
+func parseAndInsert(workerId int, jobMap map[string]any) {
 	// Use reflection to verify and inspect the jobMap
 	v := reflect.ValueOf(jobMap)
 	if v.Kind() != reflect.Map {
@@ -97,7 +97,7 @@ func parseAndInsert(workerId int, jobMap map[string]interface{}) {
 	}
 
 	rowInterface := rowVal.Interface()
-	rowMap, ok := rowInterface.(map[string]interface{})
+	rowMap, ok := rowInterface.(map[string]any)
 	if !ok {
 		log.Printf("[Worker %d] Invalid Row type: expected map, got %T", workerId, rowInterface)
 		return
@@ -107,7 +107,7 @@ func parseAndInsert(workerId int, jobMap map[string]interface{}) {
 	log.Printf("[Worker %d] Dynamic Job: Table=%q Row=%v", workerId, tableName, rowMap)
 
 	// Translate keys to match database column names (lowercase, map 'mark' to 'marks')
-	dbData := make(map[string]interface{})
+	dbData := make(map[string]any)
 	for k, val := range rowMap {
 		dbCol := strings.ToLower(k)
 		if dbCol == "mark" {
