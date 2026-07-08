@@ -7,6 +7,9 @@ import (
 	"log"
 	"net"
 	"strings"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 const (
@@ -15,10 +18,67 @@ const (
 )
 
 // Shared bounded buffer (generic map payload)
-var bufferChan = make(chan map[string]interface{}, bufferSize)
+var bufferChan = make(chan map[string]any, bufferSize)
+
+var db *gorm.DB
+
+type Job struct {
+	Name string  `gorm:"column:name"`
+	Roll int     `gorm:"primaryKey;column:roll"`
+	Mark float32 `gorm:"column:marks"`
+}
+
+func (Job) TableName() string {
+	return "jobs"
+}
+
+func initDB() {
+	dsn := "host=localhost user=postgres password=Ankit@123 dbname=test port=5432 sslmode=disable TimeZone=Asia/Kolkata"
+	var err error
+	db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		log.Printf("Failed to connect to database: %v", err)
+		return
+	}
+	log.Println("Successfully connected to the database from Buffer.")
+	err = db.AutoMigrate(&Job{})
+	if err != nil {
+		log.Printf("Failed to auto-migrate jobs table: %v", err)
+	}
+}
+
+func saveJobToDB(job map[string]any) {
+	if db == nil {
+		return
+	}
+	rowMap, ok := job["Row"].(map[string]any)
+	if !ok {
+		log.Printf("Invalid job structure, Row field missing or not a map: %v", job)
+		return
+	}
+	name, _ := rowMap["Name"].(string)
+	rollFloat, _ := rowMap["Roll"].(float64)
+	roll := int(rollFloat)
+	markFloat, _ := rowMap["Mark"].(float64)
+	mark := float32(markFloat)
+
+	dbJob := Job{
+		Name: name,
+		Roll: roll,
+		Mark: mark,
+	}
+
+	err := db.Save(&dbJob).Error
+	if err != nil {
+		log.Printf("Failed to save job to DB: %v", err)
+	} else {
+		log.Printf("Successfully saved job to DB: %+v", dbJob)
+	}
+}
 
 func main() {
 	log.Printf("Buffer server starting on %s...", port)
+	initDB()
 
 	listener, err := net.Listen("tcp", port)
 	if err != nil {
@@ -67,16 +127,17 @@ func handleClient(conn net.Conn) {
 func handleProducer(conn net.Conn, reader *bufio.Reader) {
 	decoder := json.NewDecoder(reader)
 	for {
-		var job map[string]interface{}
+		var job map[string]any
 		err := decoder.Decode(&job)
 		if err != nil {
 			log.Printf("Producer %s disconnected or sent invalid data: %v", conn.RemoteAddr(), err)
 			break
 		}
 
-		tableName, _ := job["Table"].(string)
-		log.Printf("[Buffer] Received job from producer %s for table %q. Buffer usage: %d/%d", 
-			conn.RemoteAddr(), tableName, len(bufferChan), bufferSize)
+		saveJobToDB(job)
+
+		log.Printf("[Buffer] Received job from producer %s. Buffer usage: %d/%d",
+			conn.RemoteAddr(), len(bufferChan), bufferSize)
 
 		// This will block if the channel is full, applying natural TCP backpressure to the producer
 		bufferChan <- job
@@ -88,7 +149,7 @@ func handleConsumer(conn net.Conn) {
 	encoder := json.NewEncoder(conn)
 	for {
 		log.Printf("[Buffer] Waiting for job to send to consumer %s...", conn.RemoteAddr())
-		
+
 		// Blocks until a job is available in the bounded buffer
 		job, ok := <-bufferChan
 		if !ok {
@@ -96,9 +157,8 @@ func handleConsumer(conn net.Conn) {
 			return
 		}
 
-		tableName, _ := job["Table"].(string)
-		log.Printf("[Buffer] Sending job (table %q) to consumer %s. Buffer usage: %d/%d", 
-			tableName, conn.RemoteAddr(), len(bufferChan), bufferSize)
+		log.Printf("[Buffer] Sending job to consumer %s. Buffer usage: %d/%d",
+			conn.RemoteAddr(), len(bufferChan), bufferSize)
 
 		err := encoder.Encode(job)
 		if err != nil {
@@ -113,3 +173,5 @@ func handleConsumer(conn net.Conn) {
 		}
 	}
 }
+
+// db persistence logic has been incorporated into saveJobToDB called by handleProducer

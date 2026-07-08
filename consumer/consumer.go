@@ -6,24 +6,11 @@ import (
 	"log"
 	"net"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
-
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
-var db *gorm.DB
-
-func initDb() {
-	dsn := "host=localhost user=postgres password=Ankit@123 dbname=test port=5432 sslmode=disable TimeZone=Asia/Kolkata"
-	db, _ = gorm.Open(postgres.Open(dsn), &gorm.Config{})
-	log.Println("Successfully connected to the database.")
-}
-
 func main() {
-	initDb()
 
 	conn, err := net.Dial("tcp", "localhost:4000")
 	if err != nil {
@@ -69,30 +56,21 @@ func worker(id int, jobs <-chan map[string]any, wg *sync.WaitGroup) {
 	defer wg.Done()
 	for job := range jobs {
 		time.Sleep(1 * time.Second)
-		parseAndInsert(id, job)
+		unloadPayload(id, job)
 		log.Printf("[Worker %d] Finished job", id)
 	}
 }
 
-func parseAndInsert(workerId int, jobMap map[string]any) {
-	// Use reflection to verify and inspect the jobMap
+func unloadPayload(workerId int, jobMap map[string]any) {
 	v := reflect.ValueOf(jobMap)
 	if v.Kind() != reflect.Map {
 		log.Printf("[Worker %d] Invalid job type: expected map, got %s", workerId, v.Kind())
 		return
 	}
 
-	tableVal := v.MapIndex(reflect.ValueOf("Table"))
 	rowVal := v.MapIndex(reflect.ValueOf("Row"))
-
-	if !tableVal.IsValid() || !rowVal.IsValid() {
-		log.Printf("[Worker %d] Invalid job format: missing Table or Row", workerId)
-		return
-	}
-
-	tableName, ok := tableVal.Interface().(string)
-	if !ok {
-		log.Printf("[Worker %d] Invalid Table type: expected string, got %T", workerId, tableVal.Interface())
+	if !rowVal.IsValid() {
+		log.Printf("[Worker %d] Invalid job format: missing Row", workerId)
 		return
 	}
 
@@ -103,26 +81,6 @@ func parseAndInsert(workerId int, jobMap map[string]any) {
 		return
 	}
 
-	// Dynamic logging using reflection
-	log.Printf("[Worker %d] Dynamic Job: Table=%q Row=%v", workerId, tableName, rowMap)
-
-	// Translate keys to match database column names (lowercase, map 'mark' to 'marks')
-	dbData := make(map[string]any)
-	for k, val := range rowMap {
-		dbCol := strings.ToLower(k)
-		if dbCol == "mark" {
-			dbCol = "marks" // map 'Mark' field to GORM column 'marks'
-		}
-		dbData[dbCol] = val
-	}
-
-	if db != nil {
-		err := db.Table(tableName).Create(dbData).Error
-		if err != nil {
-			log.Printf("[Worker %d] Failed to insert job into database table %q: %v", workerId, tableName, err)
-		} else {
-			log.Printf("[Worker %d] Successfully saved job to database table %q: %v", workerId, tableName, dbData)
-		}
-	}
+	log.Printf("[Worker %d] Unloaded payload: Name=%v, Roll=%v, Mark=%v", workerId, rowMap["Name"], rowMap["Roll"], rowMap["Mark"])
 }
 
