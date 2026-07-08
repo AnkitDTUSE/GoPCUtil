@@ -5,12 +5,24 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"reflect"
 	"sync"
 	"time"
 )
 
+var (
+	outputFile *os.File
+	fileMutex  sync.Mutex
+)
+
 func main() {
+	var err error
+	outputFile, err = os.OpenFile("unloaded_jobs.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err != nil {
+		log.Fatalf("Failed to open output log file: %v", err)
+	}
+	defer outputFile.Close()
 
 	conn, err := net.Dial("tcp", "localhost:4000")
 	if err != nil {
@@ -82,5 +94,16 @@ func unloadPayload(workerId int, jobMap map[string]any) {
 	}
 
 	log.Printf("[Worker %d] Unloaded payload: Name=%v, Roll=%v, Mark=%v", workerId, rowMap["Name"], rowMap["Roll"], rowMap["Mark"])
+
+	if outputFile != nil {
+		fileMutex.Lock()
+		defer fileMutex.Unlock()
+
+		logLine := fmt.Sprintf("[%s] [Worker %d] Unloaded payload: Name=%v, Roll=%v, Mark=%v\n",
+			time.Now().Format(time.RFC3339), workerId, rowMap["Name"], rowMap["Roll"], rowMap["Mark"])
+		if _, err := outputFile.WriteString(logLine); err != nil {
+			log.Printf("[Worker %d] Failed to write to log file: %v", workerId, err)
+		}
+	}
 }
 

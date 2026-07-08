@@ -8,25 +8,28 @@ graph LR
     classDef dbClass fill:#4a154b,stroke:#e01e5a,stroke-width:2px,color:#fff;
 
     %% Nodes
-    Stdin([1. User Stdin]) -->|Text Input| Producer[2. Producer Client <br/> createJob.go]
+    Stdin([1. User Stdin]) -->|name roll marks| Producer[2. Producer Client <br/> createJob.go]
     
-    Producer -->|Push| ProdChan[3. Producer Channel <br/> channel.Buffer <br/> cap: 2]
+    Producer -->|Push| ProdChan[3. Producer Channel <br/> channel.Buffer <br/> cap: 50]
     
     ProdChan -->|Read & TCP Stream| Net1{{"TCP Connection <br/> port :4000"}}
     
-    Net1 -->|Write| MainBuf[4. Main Bounded Buffer <br/> bufferChan <br/> cap: 10]
+    Net1 -->|Decode & Save| DBWrite["4. DB Write <br/> saveJobToDB(job)"]
+    DBWrite -->|GORM Save| Postgres[(5. Postgres DB)]
+    
+    DBWrite -->|Push| MainBuf[6. Main Bounded Buffer <br/> bufferChan <br/> cap: 10]
     
     MainBuf -->|Read & TCP Stream| Net2{{"TCP Connection <br/> port :4000"}}
     
-    Net2 -->|Write| ConsChan[5. Consumer Channel <br/> jobsChan <br/> cap: 100]
+    Net2 -->|Write| ConsChan[7. Consumer Channel <br/> jobsChan <br/> cap: 100]
     
-    ConsChan -->|Fetch Job| Workers[6. 15 Workers <br/> worker goroutines]
+    ConsChan -->|Fetch Job| Workers[8. 15 Workers <br/> worker goroutines]
     
-    Workers -->|GORM Insert| Postgres[(7. Postgres DB)]
+    Workers -->|Log / Process| LogOut([9. Unload Payload])
 
     %% Apply Styles
-    class Stdin terminal;
-    class Producer,Workers nodeClass;
+    class Stdin,LogOut terminal;
+    class Producer,Workers,DBWrite nodeClass;
     class ProdChan,ConsChan channelClass;
     class MainBuf bufferClass;
     class Net1,Net2 netClass;

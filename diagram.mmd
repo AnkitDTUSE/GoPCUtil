@@ -17,7 +17,7 @@ flowchart TD
             fields -->|Validate Mark| parseFloat["strconv.ParseFloat()"]
         end
 
-        ParseValidation -->|Construct Job| v_localBuffer[("channel.Buffer <br/>(chan model.Job, cap: 2)")]
+        ParseValidation -->|Construct Job| v_localBuffer[("channel.Buffer <br/>(chan model.Job, cap: 50)")]
         
         f_pmain["main()"] -->|Dial localhost:4000| f_sendJobs["sendJobs(conn net.Conn)"]
         f_pmain -->|1. Handshake| tx_handshake1["Write 'PRODUCER\n'"]
@@ -32,43 +32,50 @@ flowchart TD
     subgraph BufferServer [Bounded Buffer Server Module]
         direction TB
         f_bmain["main() <br/> net.Listen(':4000')"] -->|Accept Connection| f_handleClient["handleClient(conn net.Conn)"]
+        f_bmain -->|Init Database| f_initDB["initDB() <br/> AutoMigrate(jobs)"]
         f_handleClient -->|Read Handshake Line| check_role{"Role handshake?"}
         
         check_role -->|'PRODUCER\n'| f_handleProducer["handleProducer(conn, reader)"]
         check_role -->|'CONSUMER\n'| f_handleConsumer["handleConsumer(conn)"]
         
-        f_handleProducer -->|Decode JSON| json_dec_b["json.NewDecoder.Decode()"]
-        json_dec_b -->|Push Job| v_bufferChan[("bufferChan <br/>(chan model.Job, cap: 10)")]
+        subgraph BufferPersistence [Database Queue Persistence]
+            f_handleProducer -->|Decode JSON| json_dec_b["json.NewDecoder.Decode()"]
+            json_dec_b -->|Save to DB| f_saveJobToDB["saveJobToDB(job) <br/> db.Save(jobs)"]
+        end
+        f_saveJobToDB -->|Push Job| v_bufferChan[("bufferChan <br/>(chan map[string]any, cap: 10)")]
         
         v_bufferChan -->|Pull Job| f_handleConsumer
         f_handleConsumer -->|Encode JSON| json_enc_b["json.NewEncoder.Encode()"]
     end
-    class BufferServer,f_bmain,f_handleClient,check_role,f_handleProducer,f_handleConsumer,json_dec_b,json_enc_b buf;
+    class BufferServer,f_bmain,f_initDB,f_handleClient,check_role,f_handleProducer,f_handleConsumer,json_dec_b,f_saveJobToDB,json_enc_b buf;
     class v_bufferChan data;
 
     %% ------------------ CONSUMER SUBGRAPH ------------------
     subgraph Consumer [Consumer Client Module]
         direction TB
         f_cmain["main() <br/> Dial localhost:4000"] -->|1. Handshake| tx_handshake2["Write 'CONSUMER\n'"]
-        f_cmain -->|2. Spawn 15 goroutines| f_worker["worker(id, jobsChan, wg)"]
+        f_cmain -->|2. Spawn 15 workers| f_worker["worker(id, jobsChan, wg)"]
         
         f_cmain -->|Decode JSON Stream| json_dec_c["json.NewDecoder(conn).Decode()"]
-        json_dec_c -->|Push Job| v_jobsChan[("jobsChan <br/>(chan model.Job, cap: 100)")]
+        json_dec_c -->|Push Job| v_jobsChan[("jobsChan <br/>(chan map[string]any, cap: 100)")]
         
         v_jobsChan -->|Pull Range jobsChan| f_worker
         
-        subgraph DatabaseSync [Database Persistence]
+        subgraph PayloadUnload [Unload Payload]
             f_worker -->|Sleep 1s| delay["time.Sleep()"]
-            delay -->|Insert Row| db_insert["db.Table(job.Table).Create(&job.Row)"]
+            delay -->|Log Payload| f_unload["unloadPayload(id, job) <br/> log.Printf()"]
         end
     end
-    class Consumer,f_cmain,tx_handshake2,f_worker,json_dec_c,db_insert,delay cons;
+    class Consumer,f_cmain,tx_handshake2,f_worker,json_dec_c,f_unload,delay cons;
     class v_jobsChan data;
+
+    %% Databases
+    db_postgres[(Postgres DB)]
+    f_initDB -.->|gorm.Open / AutoMigrate| db_postgres
+    f_saveJobToDB ====>|GORM db.Save| db_postgres
 
     %% Network Connections
     json_enc_p ====|TCP Network: Port 4000| json_dec_b
     json_enc_b ====|TCP Network: Port 4000| json_dec_c
     tx_handshake1 -.->|TCP Setup| f_handleClient
     tx_handshake2 -.->|TCP Setup| f_handleClient
-
-    class tcp1,tcp2 net;

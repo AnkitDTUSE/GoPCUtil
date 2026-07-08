@@ -1,0 +1,7 @@
+[2026-07-08T22:30:52+05:30] [Worker 5] Unloaded payload: Name=seema, Roll=45, Mark=67
+[2026-07-08T22:31:42+05:30] [Worker 1] Unloaded payload: Name=sanjay, Roll=56, Mark=23456
+[2026-07-08T22:32:01+05:30] [Worker 2] Unloaded payload: Name=tata, Roll=46, Mark=70
+[2026-07-08T22:33:01+05:30] [Worker 2] Unloaded payload: Name=sanjay, Roll=59, Mark=100
+[2026-07-08T22:33:01+05:30] [Worker 3] Unloaded payload: Name=sanjay, Roll=60, Mark=100
+[2026-07-08T22:33:01+05:30] [Worker 1] Unloaded payload: Name=sanjay, Roll=58, Mark=100
+[2026-07-08T22:33:01+05:30] [Worker 7] Unloaded payload: Name=sanjay, Roll=57, Mark=100
