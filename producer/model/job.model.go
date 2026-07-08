@@ -7,6 +7,5 @@ type Data struct {
 }
 
 type Job struct {
-
 	Row   Data
 }

@@ -23,12 +23,13 @@ func main() {
 		conn, err := net.Dial("tcp", bufferAddress)
 		if err != nil {
 			log.Printf("Failed to connect to Buffer Server: %v. Retrying in 3 seconds...", err)
-			time.Sleep(3 * time.Second)
+			time.Sleep(3 * time.Second) //restart time
 			continue
 		}
 
 		log.Printf("Connected to Buffer Server. Sending handshake...")
 		_, err = fmt.Fprint(conn, "PRODUCER\n")
+
 		if err != nil {
 			log.Printf("Failed to send handshake: %v. Reconnecting...", err)
 			conn.Close()
@@ -42,7 +43,7 @@ func main() {
 			log.Printf("Connection error: %v. Reconnecting...", err)
 		}
 		conn.Close()
-		time.Sleep(1 * time.Second)
+
 	}
 }
 
@@ -52,8 +53,9 @@ func sendJobs(conn net.Conn) error {
 		// Read job from local buffer
 		job := <-channel.Buffer
 
-		log.Printf("Sending job for table %q to Buffer Server...", job.Table)
-		err := encoder.Encode(job)
+		log.Printf("Sending job to Buffer Server...")
+		err := encoder.Encode(job) // write JOB in conn
+		
 		if err != nil {
 			log.Printf("Failed to send job: %v. return Job back to queue.", err)
 			// Return job back to the local buffer so it can be retried
@@ -64,6 +66,6 @@ func sendJobs(conn net.Conn) error {
 			}
 			return err
 		}
-		log.Printf("Successfully sent job for table %q to Buffer Server", job.Table)
+		log.Printf("Successfully sent job to Buffer Server")
 	}
 }

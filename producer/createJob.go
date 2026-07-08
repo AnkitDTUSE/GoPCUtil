@@ -14,7 +14,7 @@ import (
 func createJob(r io.Reader) {
 	reader := bufio.NewReader(r)
 	for {
-		fmt.Println("Enter new tuple as --> table name roll marks")
+		fmt.Println("Enter new tuple as --> name roll marks")
 		fmt.Print("-> ")
 		request, err := reader.ReadString('\n')
 		if err != nil {
@@ -31,20 +31,18 @@ func createJob(r io.Reader) {
 		}
 
 		requestAttributes := strings.Split(request, " ")
-		if len(requestAttributes) < 4 {
-			fmt.Println("Expected format --> table name roll marks")
+		if len(requestAttributes) < 3 {
+			fmt.Println("Expected format --> name roll marks")
 			continue
 		}
 
-		tablename := requestAttributes[0]
-		name := requestAttributes[1]
+		name := requestAttributes[0]
 
-		roll, _ := strconv.Atoi(requestAttributes[2])
+		roll, _ := strconv.Atoi(requestAttributes[1])
 
-		mark, _ := strconv.ParseFloat(requestAttributes[3], 32)
+		mark, _ := strconv.ParseFloat(requestAttributes[2], 32)
 
 		newJob := model.Job{
-			Table: tablename,
 			Row:   model.Data{Name: name, Roll: roll, Mark: float32(mark)},
 		}
 
